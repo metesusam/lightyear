@@ -5,7 +5,6 @@
 //! - applying inputs to the locally predicted player (for prediction to work, inputs have to be applied to both the
 //!   predicted entity and the server entity)
 
-use crate::protocol::Direction;
 use crate::protocol::*;
 use crate::shared;
 use bevy::prelude::*;
@@ -41,17 +40,19 @@ pub(crate) fn buffer_input(
     keypress: Res<ButtonInput<KeyCode>>,
 ) {
     if let Ok(mut action_state) = query.single_mut() {
-        let mut direction = Direction {
-            up: false,
-            down: false,
+        let mut direction = Direction3D {
+            forward: false,
+            backward: false,
             left: false,
             right: false,
+            camera_left: false,
+            camera_right: false,
         };
         if keypress.pressed(KeyCode::KeyW) || keypress.pressed(KeyCode::ArrowUp) {
-            direction.up = true;
+            direction.forward = true;
         }
         if keypress.pressed(KeyCode::KeyS) || keypress.pressed(KeyCode::ArrowDown) {
-            direction.down = true;
+            direction.backward = true;
         }
         if keypress.pressed(KeyCode::KeyA) || keypress.pressed(KeyCode::ArrowLeft) {
             direction.left = true;
@@ -59,9 +60,15 @@ pub(crate) fn buffer_input(
         if keypress.pressed(KeyCode::KeyD) || keypress.pressed(KeyCode::ArrowRight) {
             direction.right = true;
         }
+        if keypress.pressed(KeyCode::KeyQ) {
+            direction.camera_left = true;
+        }
+        if keypress.pressed(KeyCode::KeyE) {
+            direction.camera_right = true;
+        }
         // we always set the value. Setting it to None means that the input was missing, it's not the same
         // as saying that the input was 'no keys pressed'
-        action_state.0 = Inputs::Direction(direction);
+        action_state.0 = Inputs::Direction3D(direction);
     }
 }
 
@@ -70,14 +77,14 @@ pub(crate) fn buffer_input(
 /// If we were predicting more entities, we would have to only apply movement to the player owned one.
 fn player_movement(
     // timeline: Single<&LocalTimeline>,
-    mut position_query: Query<(&mut PlayerPosition, &ActionState<Inputs>), With<Predicted>>,
+    mut character_query: Query<(&mut PlayerPosition, &mut PlayerRotation, &mut AnimationState, &ActionState<Inputs>), With<Predicted>>,
 ) {
     // let tick = timeline.tick();
-    for (position, input) in position_query.iter_mut() {
+    for (position, rotation, animation_state, input) in character_query.iter_mut() {
         // trace!(?tick, ?position, ?input, "client");
         // NOTE: be careful to directly pass Mut<PlayerPosition>
         // getting a mutable reference triggers change detection, unless you use `as_deref_mut()`
-        shared::shared_movement_behaviour(position, input);
+        shared::shared_movement_behaviour(position, rotation, animation_state, input);
     }
 }
 
@@ -97,11 +104,11 @@ pub(crate) fn receive_message1(mut receiver: Single<&mut MessageReceiver<Message
 /// The `With<Predicted>` filter ensures we only add the `InputMarker` once.
 pub(crate) fn handle_predicted_spawn(
     trigger: On<Add, PlayerId>,
-    mut predicted: Query<&mut PlayerColor, With<Predicted>>,
+    mut predicted: Query<(&mut PlayerColor, &PlayerPosition), With<Predicted>>,
     mut commands: Commands,
 ) {
     let entity = trigger.entity;
-    if let Ok(mut color) = predicted.get_mut(entity) {
+    if let Ok((mut color, position)) = predicted.get_mut(entity) {
         let hsva = Hsva {
             saturation: 0.4,
             ..Hsva::from(color.0)
@@ -110,7 +117,8 @@ pub(crate) fn handle_predicted_spawn(
         warn!("Add InputMarker to Predicted entity: {:?}", entity);
         commands
             .entity(entity)
-            .insert(InputMarker::<Inputs>::default());
+            .insert(InputMarker::<Inputs>::default())
+            .insert(Character3D::default());
     }
 }
 

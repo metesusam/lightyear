@@ -20,19 +20,49 @@ pub const SHARED_SETTINGS: SharedSettings = SharedSettings {
 };
 
 // This system defines how we update the player's positions when we receive an input
-pub(crate) fn shared_movement_behaviour(mut position: Mut<PlayerPosition>, input: &Inputs) {
-    const MOVE_SPEED: f32 = 10.0;
-    let Inputs::Direction(direction) = input;
-    if direction.up {
-        position.y += MOVE_SPEED;
+pub(crate) fn shared_movement_behaviour(
+    mut position: Mut<PlayerPosition>,
+    mut rotation: Mut<PlayerRotation>,
+    mut animation_state: Mut<AnimationState>,
+    input: &Inputs,
+) {
+    const MOVE_SPEED: f32 = 5.0;
+    let Inputs::Direction3D(direction) = input;
+    
+    let mut movement = Vec3::ZERO;
+    let mut is_moving = false;
+    
+    if direction.forward {
+        movement.z -= MOVE_SPEED;
+        is_moving = true;
     }
-    if direction.down {
-        position.y -= MOVE_SPEED;
+    if direction.backward {
+        movement.z += MOVE_SPEED;
+        is_moving = true;
     }
     if direction.left {
-        position.x -= MOVE_SPEED;
+        movement.x -= MOVE_SPEED;
+        is_moving = true;
     }
     if direction.right {
-        position.x += MOVE_SPEED;
+        movement.x += MOVE_SPEED;
+        is_moving = true;
     }
+    
+    // Update position
+    if movement != Vec3::ZERO {
+        position.x += movement.x;
+        position.z += movement.z;
+        
+        // Update rotation to face movement direction
+        let target_rotation = Quat::from_rotation_y(movement.x.atan2(-movement.z));
+        rotation.0 = rotation.0.slerp(target_rotation, 0.1);
+    }
+    
+    // Update animation state
+    *animation_state = if is_moving {
+        AnimationState::Walking
+    } else {
+        AnimationState::Idle
+    };
 }

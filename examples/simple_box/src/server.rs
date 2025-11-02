@@ -55,7 +55,7 @@ pub(crate) fn handle_connected(
     let client_id = client_id.0;
     let entity = commands
         .spawn((
-            PlayerBundle::new(client_id, Vec2::ZERO),
+            PlayerBundle::new(client_id, Vec3::ZERO),
             // we replicate the Player entity to all clients that are connected to this server
             Replicate::to_clients(NetworkTarget::All),
             PredictionTarget::to_clients(NetworkTarget::Single(client_id)),
@@ -75,17 +75,17 @@ pub(crate) fn handle_connected(
 /// Read client inputs and move players in server therefore giving a basis for other clients
 fn movement(
     timeline: Single<&LocalTimeline, With<Server>>,
-    mut position_query: Query<
-        (&mut PlayerPosition, &ActionState<Inputs>),
+    mut character_query: Query<
+        (&mut PlayerPosition, &mut PlayerRotation, &mut AnimationState, &ActionState<Inputs>),
         // if we run in host-server mode, we don't want to apply this system to the local client's entities
         // because they are already moved by the client plugin
         Without<Predicted>,
     >,
 ) {
     let tick = timeline.tick();
-    for (position, inputs) in position_query.iter_mut() {
+    for (position, rotation, animation_state, inputs) in character_query.iter_mut() {
         trace!(?tick, ?position, ?inputs, "server");
-        shared::shared_movement_behaviour(position, inputs);
+        shared::shared_movement_behaviour(position, rotation, animation_state, inputs);
     }
 }
 

@@ -16,11 +16,13 @@ use serde::{Deserialize, Serialize};
 pub(crate) struct PlayerBundle {
     id: PlayerId,
     position: PlayerPosition,
+    rotation: PlayerRotation,
+    animation_state: AnimationState,
     color: PlayerColor,
 }
 
 impl PlayerBundle {
-    pub(crate) fn new(id: PeerId, position: Vec2) -> Self {
+    pub(crate) fn new(id: PeerId, position: Vec3) -> Self {
         // Generate pseudo random color from client id.
         let h = (((id.to_bits().wrapping_mul(30)) % 360) as f32) / 360.0;
         let s = 0.8;
@@ -29,6 +31,8 @@ impl PlayerBundle {
         Self {
             id: PlayerId(id),
             position: PlayerPosition(position),
+            rotation: PlayerRotation::default(),
+            animation_state: AnimationState::Idle,
             color: PlayerColor(color),
         }
     }
@@ -40,18 +44,67 @@ impl PlayerBundle {
 pub struct PlayerId(PeerId);
 
 #[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq, Reflect, Deref, DerefMut)]
-pub struct PlayerPosition(pub Vec2);
+pub struct PlayerPosition(pub Vec3);
 
 impl Ease for PlayerPosition {
     fn interpolating_curve_unbounded(start: Self, end: Self) -> impl Curve<Self> {
         FunctionCurve::new(Interval::UNIT, move |t| {
-            PlayerPosition(Vec2::lerp(start.0, end.0, t))
+            PlayerPosition(Vec3::lerp(start.0, end.0, t))
         })
+    }
+}
+
+#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq, Reflect)]
+pub struct PlayerRotation(pub Quat);
+
+impl Default for PlayerRotation {
+    fn default() -> Self {
+        Self(Quat::IDENTITY)
+    }
+}
+
+impl Ease for PlayerRotation {
+    fn interpolating_curve_unbounded(start: Self, end: Self) -> impl Curve<Self> {
+        FunctionCurve::new(Interval::UNIT, move |t| {
+            PlayerRotation(start.0.slerp(end.0, t))
+        })
+    }
+}
+
+#[derive(Component, Serialize, Deserialize, Clone, Debug, PartialEq, Reflect)]
+pub enum AnimationState {
+    Idle,
+    Walking,
+}
+
+impl Default for AnimationState {
+    fn default() -> Self {
+        Self::Idle
     }
 }
 
 #[derive(Component, Deserialize, Serialize, Clone, Debug, PartialEq)]
 pub struct PlayerColor(pub(crate) Color);
+
+#[derive(Component, Deserialize, Serialize, Clone, Debug, PartialEq)]
+pub struct Character3D {
+    /// Distance from the character
+    pub camera_distance: f32,
+    /// Height above the character
+    pub camera_height: f32,
+    /// Angle around the character (in radians)
+    pub camera_angle: f32,
+}
+
+impl Default for Character3D {
+    fn default() -> Self {
+        Self {
+            camera_distance: 10.0,
+            camera_height: 9.0,
+            camera_angle: std::f32::consts::PI, // Start behind the character (180 degrees)
+        }
+    }
+}
 
 // Example of a component that contains an entity.
 // This component, when replicated, needs to have the inner entity mapped from the Server world
@@ -78,27 +131,29 @@ pub struct Message1(pub usize);
 // Inputs
 
 #[derive(Serialize, Deserialize, Debug, Default, PartialEq, Eq, Clone, Reflect)]
-pub struct Direction {
-    pub(crate) up: bool,
-    pub(crate) down: bool,
+pub struct Direction3D {
+    pub(crate) forward: bool,
+    pub(crate) backward: bool,
     pub(crate) left: bool,
     pub(crate) right: bool,
+    pub(crate) camera_left: bool,
+    pub(crate) camera_right: bool,
 }
 
-impl Direction {
+impl Direction3D {
     pub(crate) fn is_none(&self) -> bool {
-        !self.up && !self.down && !self.left && !self.right
+        !self.forward && !self.backward && !self.left && !self.right && !self.camera_left && !self.camera_right
     }
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Reflect)]
 pub enum Inputs {
-    Direction(Direction),
+    Direction3D(Direction3D),
 }
 
 impl Default for Inputs {
     fn default() -> Self {
-        Self::Direction(Direction::default())
+        Self::Direction3D(Direction3D::default())
     }
 }
 
@@ -125,7 +180,15 @@ impl Plugin for ProtocolPlugin {
             .add_prediction()
             .add_linear_interpolation();
 
+        app.register_component::<PlayerRotation>()
+            .add_prediction()
+            .add_linear_interpolation();
+
+        app.register_component::<AnimationState>()
+            .add_prediction();
+
         app.register_component::<PlayerColor>();
+        app.register_component::<Character3D>();
 
         // channels
         app.add_channel::<Channel1>(ChannelSettings {

@@ -46,6 +46,8 @@ fn main() {
         #[cfg(feature = "client")]
         Some(Mode::Client { .. }) => {
             app.add_plugins(ExampleClientPlugin);
+            #[cfg(feature = "gui")]
+            app.add_plugins(renderer::ExampleRendererPlugin);
         }
         #[cfg(feature = "server")]
         Some(Mode::Server) => {
@@ -55,6 +57,8 @@ fn main() {
         Some(Mode::HostClient { client_id }) => {
             app.add_plugins(ExampleClientPlugin);
             app.add_plugins(ExampleServerPlugin);
+            #[cfg(feature = "gui")]
+            app.add_plugins(renderer::ExampleRendererPlugin);
         }
         _ => {}
     }
